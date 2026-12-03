@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 struct PlexAPIService: MediaBackend {
@@ -41,10 +42,10 @@ struct PlexAPIService: MediaBackend {
             "Accept": "application/json",
             "X-Plex-Token": token,
             "X-Plex-Client-Identifier": clientID,
-            "X-Plex-Product": "Nostalgex",
+            "X-Plex-Product": "Boyd TV",
             "X-Plex-Platform": "tvOS",
             "X-Plex-Device": "Apple TV",
-            "X-Plex-Device-Name": "Nostalgex",
+            "X-Plex-Device-Name": "Boyd TV",
         ]
     }
 
@@ -927,10 +928,10 @@ struct PlexAPIService: MediaBackend {
             .init(name: "X-Plex-Session-Identifier", value: sessionID),
             .init(name: "X-Plex-Token",              value: token),
             .init(name: "X-Plex-Client-Identifier",  value: clientID),
-            .init(name: "X-Plex-Product",            value: "Nostalgex"),
+            .init(name: "X-Plex-Product",            value: "Boyd TV"),
             .init(name: "X-Plex-Platform",           value: "tvOS"),
             .init(name: "X-Plex-Device",             value: "Apple TV"),
-            .init(name: "X-Plex-Device-Name",        value: "Nostalgex"),
+            .init(name: "X-Plex-Device-Name",        value: "Boyd TV"),
         ]
         let overrides = PlaybackSoak.queryOverrides
         guard !overrides.isEmpty else { return items }
@@ -965,17 +966,22 @@ struct PlexAPIService: MediaBackend {
     /// mid-program, and a client-side seek into a transcode that began at zero never
     /// completes, so this is the difference between picture and a black screen.
     func resolveTranscodePlayback(for item: PlexMediaItem, offsetSeconds: Int) async -> (resolution: PlaybackResolution, startsAtOffset: Bool)? {
-        let item = await itemWithPlaybackStreamFacts(item)
+        let hdrCapable = AVPlayer.eligibleForHDRPlayback
+        let item = await itemWithPlaybackStreamFacts(item, includeProfile5: hdrCapable)
         guard !Task.isCancelled else { return nil }
         let originalLocal = LocalPlexOriginalQuality.enabled
+        let quality = StreamQuality.current
+        let isLocal = isLikelyLocalServer
+        let hevcCapable = CodecSupport.deviceSupportsHEVC
         let sessionID = UUID().uuidString
-        guard let url = transcodeURL(for: item, sessionID: sessionID, offsetSeconds: max(0, offsetSeconds)) else { return nil }
-        if Self.shouldPreferOriginalVideo(item, quality: .current,
-                                          isLocal: isLikelyLocalServer,
-                                          hevcCapable: CodecSupport.deviceSupportsHEVC,
-                                          originalLocal: originalLocal) {
-            if let candidate = Self.preferredOriginalVideoURL(from: url, item: item, quality: .current,
-                isLocal: isLikelyLocalServer, hevcCapable: CodecSupport.deviceSupportsHEVC,
+        guard let url = transcodeURL(for: item, sessionID: sessionID, offsetSeconds: max(0, offsetSeconds), quality: quality) else { return nil }
+        let profile5 = Self.localProfile5VideoURL(from: url, item: item, quality: quality,
+                                                  isLocal: isLocal, hevcCapable: hevcCapable,
+                                                  hdrCapable: hdrCapable, originalLocal: originalLocal)
+        if profile5 != nil || Self.shouldPreferOriginalVideo(item, quality: quality, isLocal: isLocal,
+                                                             hevcCapable: hevcCapable, originalLocal: originalLocal) {
+            if let candidate = profile5 ?? Self.preferredOriginalVideoURL(from: url, item: item, quality: quality,
+                isLocal: isLocal, hevcCapable: hevcCapable,
                 originalLocal: originalLocal) {
                 return await Self.resolveOriginalVideoCandidate(url: candidate, sessionID: sessionID,
                     offsetSeconds: offsetSeconds, requiresOriginalVideo: originalLocal,
@@ -987,6 +993,19 @@ struct PlexAPIService: MediaBackend {
             if originalLocal { return nil }
         }
         return await resolveNormalTranscodePlayback(for: item, offsetSeconds: offsetSeconds)
+    }
+
+    /// Profile 5 has no HDR10 fallback. Ask Plex to copy the video into fMP4 on the LAN.
+    static func localProfile5VideoURL(from url: URL, item: PlexMediaItem, quality: StreamQuality,
+                                      isLocal: Bool, hevcCapable: Bool, hdrCapable: Bool,
+                                      originalLocal: Bool = false) -> URL? {
+        guard isLocal, hevcCapable, hdrCapable, originalLocal || [.auto, .maximum].contains(quality),
+              ["mkv", "mp4", "m4v"].contains(item.container?.lowercased() ?? ""),
+              item.videoCodec?.lowercased() == "hevc", item.doviProfile == 5,
+              item.audioCodec?.lowercased() == "eac3", let bitrate = item.bitrate,
+              (1...LocalPlexOriginalQuality.requestCeilingKbps).contains(bitrate) else { return nil }
+        return preservationRetryURL(from: url, audioStreamID: item.audioStreamID,
+                                    convertSurroundAudio: item.audioChannelCount == 8)
     }
 
     /// A rejected automatic candidate has already retired its session. Normal playback
@@ -1039,7 +1058,7 @@ struct PlexAPIService: MediaBackend {
     /// and gets `container=mp4, video=copy hevc DOVI 5, audio=copy eac3`: an fMP4 HLS
     /// remux carrying the dvh1 Dolby Vision record and VIDEO-RANGE=PQ, which Apple TV 4K
     /// decodes natively. Sending Platform=Generic with an hls/mp4 target gets us the same.
-    /// Only used after a DoVi refusal; the everyday request is unchanged.
+    /// Shared by original-video preflight and Dolby Vision recovery.
     static func dolbyVisionRemuxURL(from startURL: URL, convertSurroundAudio: Bool = false) -> URL? {
         guard var components = URLComponents(url: startURL, resolvingAgainstBaseURL: false) else { return nil }
         var items = (components.queryItems ?? []).filter { $0.name != "X-Plex-Platform" && $0.name != "X-Plex-Client-Profile-Extra" }
@@ -1055,9 +1074,10 @@ struct PlexAPIService: MediaBackend {
 
     /// Bulk Plex listings omit Stream records. Enrich just the selected item when
     /// its broad format could use the automatic path; never rescan or change the catalog.
-    func itemWithPlaybackStreamFacts(_ item: PlexMediaItem) async -> PlexMediaItem {
+    func itemWithPlaybackStreamFacts(_ item: PlexMediaItem, includeProfile5: Bool = false) async -> PlexMediaItem {
         guard Self.needsOriginalVideoFacts(item, quality: .current, isLocal: isLikelyLocalServer,
-                                          hevcCapable: CodecSupport.deviceSupportsHEVC, originalLocal: LocalPlexOriginalQuality.enabled),
+                                          hevcCapable: CodecSupport.deviceSupportsHEVC, originalLocal: LocalPlexOriginalQuality.enabled,
+                                          includeProfile5: includeProfile5),
               var req = request(path: "/library/metadata/\(item.ratingKey)") else { return item }
         req.timeoutInterval = 5
         do {
@@ -1072,11 +1092,15 @@ struct PlexAPIService: MediaBackend {
     }
 
     static func needsOriginalVideoFacts(_ item: PlexMediaItem, quality: StreamQuality,
-                                       isLocal: Bool, hevcCapable: Bool, originalLocal: Bool = false) -> Bool {
-        isLocal && hevcCapable && (originalLocal || [.auto, .maximum].contains(quality))
-            && item.container?.lowercased() == "mkv" && item.videoCodec?.lowercased() == "hevc"
-            && item.audioCodec?.lowercased() == "eac3" && (item.videoWidth ?? 0) > 1920
-            && (item.videoHeight ?? 0) > 1080
+                                       isLocal: Bool, hevcCapable: Bool, originalLocal: Bool = false,
+                                       includeProfile5: Bool = false) -> Bool {
+        let container = item.container?.lowercased() ?? ""
+        let legacyOriginal = container == "mkv" && (item.videoWidth ?? 0) > 1920 && (item.videoHeight ?? 0) > 1080
+        let possibleProfile5 = includeProfile5 && ["mkv", "mp4", "m4v"].contains(container)
+            && (item.doviProfile == nil || item.doviProfile == 5)
+        return isLocal && hevcCapable && (originalLocal || [.auto, .maximum].contains(quality))
+            && (legacyOriginal || possibleProfile5) && item.videoCodec?.lowercased() == "hevc"
+            && item.audioCodec?.lowercased() == "eac3"
             && (item.audioChannelCount == nil || item.doviCompatibilityID == nil
                 || item.audioStreamID == nil || item.doviProfile == nil || item.videoBitDepth == nil)
     }
@@ -1204,8 +1228,8 @@ struct PlexAPIService: MediaBackend {
         return width > 1920 && width <= 3840 && height > 1080 && height <= 2160
     }
 
-    /// Opt-in remux request. Never changes persisted quality settings or normal tuning.
-    /// The caller must inspect the decision before replacing the current player.
+    /// Build a remux request with the original-quality bitrate ceiling.
+    /// The caller validates the server's decision before playback.
     static func preservationRetryURL(from startURL: URL, audioStreamID: Int? = nil,
                                      convertSurroundAudio: Bool = false) -> URL? {
         guard let remux = dolbyVisionRemuxURL(from: startURL, convertSurroundAudio: convertSurroundAudio),
@@ -1698,10 +1722,10 @@ struct PlexAPIService: MediaBackend {
         [
             "Accept": "application/json",
             "X-Plex-Client-Identifier": clientID,
-            "X-Plex-Product": "Nostalgex",
+            "X-Plex-Product": "Boyd TV",
             "X-Plex-Platform": "tvOS",
             "X-Plex-Device": "Apple TV",
-            "X-Plex-Device-Name": "Nostalgex",
+            "X-Plex-Device-Name": "Boyd TV",
         ]
     }
 

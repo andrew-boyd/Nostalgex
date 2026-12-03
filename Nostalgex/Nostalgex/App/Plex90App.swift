@@ -527,7 +527,7 @@ struct ServerPickerView: View {
                         .font(.custom("DMMono-Medium", size: 40))
                         .foregroundStyle(.white.opacity(0.9))
 
-                    Text("Your account can reach more than one Plex server. Pick which libraries Nostalgex should build channels from. You can change this later in Settings.")
+                    Text("Your account can reach more than one Plex server. Pick which libraries Boyd TV should build channels from. You can change this later in Settings.")
                         .font(.custom("DMMono-Regular", size: 22))
                         .foregroundStyle(.white.opacity(0.45))
                         .multilineTextAlignment(.leading)
@@ -661,7 +661,7 @@ struct LibrarySelectionView: View {
                         .font(.custom("DMMono-Medium", size: 40))
                         .foregroundStyle(.white.opacity(0.9))
 
-                    Text("Pick which of your \(appState.backendDisplayName) libraries Nostalgex should build channels from. A library you leave off is never scanned. You can change this later in Settings.")
+                    Text("Pick which of your \(appState.backendDisplayName) libraries Boyd TV should build channels from. A library you leave off is never scanned. You can change this later in Settings.")
                         .font(.custom("DMMono-Regular", size: 22))
                         .foregroundStyle(.white.opacity(0.45))
                         .multilineTextAlignment(.leading)
@@ -779,7 +779,7 @@ struct UnfinishedLoadsView: View {
                     .font(.custom("DMMono-Medium", size: 28))
                     .foregroundStyle(.white.opacity(0.8))
 
-                Text("The last two times, Nostalgex closed before your library finished loading.\nTry again, or start over to sign in again or pick a different server.")
+                Text("The last two times, Boyd TV closed before your library finished loading.\nTry again, or start over to sign in again or pick a different server.")
                     .font(.custom("DMMono-Regular", size: 18))
                     .foregroundStyle(.white.opacity(0.5))
                     .multilineTextAlignment(.center)

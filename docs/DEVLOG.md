@@ -3,6 +3,25 @@
 Why things changed, and what state they were left in. Newest first.
 Commits carry the detail of *what*; this carries the *why*.
 
+## 2026-12-02 (Boyd TV development build)
+
+The local `boyd-tv` branch starts from Nostalgex tvOS 1.0.34 build 59. The app uses
+its own display name, artwork, bundle IDs, and shared storage identifiers.
+
+For local Plex playback on an HDR-capable Apple TV, Auto and Maximum request
+on-demand fMP4 HLS for compatible Dolby Vision Profile 5 files. Plex must confirm
+that it will copy the video before playback starts. The request keeps the selected
+media part, audio stream, and seek offset. A rejected preflight falls back to the
+normal playback path with a fresh session at Auto or Maximum.
+
+Plex served Dolby Vision HLS segments from MKV and MP4 originals at a 30-minute
+offset. Both samples kept the original HEVC video and E-AC-3 audio. The unsigned
+tvOS device build and the Dolby Vision regression tests passed. The full simulator
+run reached its seven-minute limit in `StopWaitingCrashHarness`, which simulates
+an unresponsive Plex server. The remaining suites ran separately. The two runs
+recorded 1,501 passes, 35 skips, and zero assertion failures. Device signing,
+installation, and playback verification await pairing with a physical Apple TV.
+
 ## 2026-11-28 (Privacy: the hosted web tuner's sign-in screen loads the analytics script)
 
 **Changed.** `privacy.html` and `Nostalgex/PRIVACY_POLICY.md` said the web tuner does not load the statsngraphs script. It does: `web-tuner.html`

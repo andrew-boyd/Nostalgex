@@ -29,7 +29,7 @@ struct TopShelfSnapshot: Codable {
 enum TopShelfStore {
     /// Must match the App Group added to both the app and the extension in
     /// Signing and Capabilities.
-    static let appGroupID = "group.com.muellhaus.nostalgex"
+    static let appGroupID = "group.com.andrewboyd.boydtv"
     private static let filename = "topshelf.json"
 
     static var containerURL: URL? {

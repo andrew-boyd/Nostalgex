@@ -36,6 +36,46 @@ final class AutomaticOriginalVideoTests: XCTestCase {
         XCTAssertEqual(q["X-Plex-Platform"], "Generic")
         XCTAssertTrue(q["X-Plex-Client-Profile-Extra"]!.contains(PlexAPIService.eac3ChannelCap))
     }
+
+    func testLocalProfile5RequestUsesOriginalBitrateForMKVAndMP4() throws {
+        let url = try XCTUnwrap(URL(string: "http://example.test/start.m3u8?session=fresh&mediaIndex=2&partIndex=1&offset=345&maxVideoBitrate=40000"))
+        var source = item()
+        source.doviProfile = 5
+        source.doviCompatibilityID = 0
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(source)) as? [String: Any])
+
+        for container in ["mkv", "mp4"] {
+            var media = fields
+            media["container"] = container
+            let item = try JSONDecoder().decode(PlexMediaItem.self, from: JSONSerialization.data(withJSONObject: media))
+            let result = try XCTUnwrap(PlexAPIService.localProfile5VideoURL(from: url, item: item, quality: .auto,
+                isLocal: true, hevcCapable: true, hdrCapable: true))
+            let query = try XCTUnwrap(URLComponents(url: result, resolvingAgainstBaseURL: false)?.queryItems)
+            let values = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value) })
+            for (key, expected) in ["session": "fresh", "mediaIndex": "2", "partIndex": "1", "offset": "345",
+                                    "maxVideoBitrate": "100000", "audioStreamID": "22", "X-Plex-Platform": "Generic"] {
+                XCTAssertEqual(values[key] ?? nil, expected)
+            }
+            var cached = item
+            cached.doviProfile = nil
+            XCTAssertTrue(PlexAPIService.needsOriginalVideoFacts(cached, quality: .auto, isLocal: true,
+                                                               hevcCapable: true, includeProfile5: true))
+        }
+    }
+
+    func testLocalProfile5RequestRespectsQualityAndDeviceCapabilities() throws {
+        let url = try XCTUnwrap(URL(string: "http://example.test/start.m3u8"))
+        var source = item()
+        source.doviProfile = 5
+        for (quality, local, hevc, hdr) in [(StreamQuality.low, true, true, true), (.auto, false, true, true),
+                                          (.auto, true, false, true), (.auto, true, true, false)] {
+            XCTAssertNil(PlexAPIService.localProfile5VideoURL(from: url, item: source, quality: quality,
+                                                              isLocal: local, hevcCapable: hevc, hdrCapable: hdr))
+        }
+        source.doviProfile = 8
+        XCTAssertNil(PlexAPIService.localProfile5VideoURL(from: url, item: source, quality: .auto,
+                                                          isLocal: true, hevcCapable: true, hdrCapable: true))
+    }
     func testParsedSelectedAudioAndPartFactsSurviveSnapshot() throws {
         let json = #"{"container":"mkv","Part":[{"key":"/part","Stream":[{"streamType":1,"codec":"hevc","bitDepth":10,"DOVIProfile":8,"DOVIBLCompatID":1},{"streamType":2,"id":11,"codec":"aac","channels":2},{"streamType":2,"id":22,"codec":"eac3","channels":6,"selected":1}]}]}"#
         let media = try JSONDecoder().decode(PlexRawItem.PlexMedia.self, from: Data(json.utf8))
