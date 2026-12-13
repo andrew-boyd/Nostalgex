@@ -3,14 +3,14 @@ import XCTest
 
 final class SchedulePoolOrderingFeatureTests: XCTestCase {
 
-    private func movie(_ key: String, _ title: String, addedAt: Int = 0) -> PlexMediaItem {
+    private func movie(_ key: String, _ title: String, addedAt: Int = 0, viewCount: Int = 0) -> PlexMediaItem {
         PlexMediaItem(
             id: key, title: title, artist: nil, episodeTitle: nil, seTag: nil,
             summary: "", year: 2000, originallyAvailableAt: nil, contentRating: nil,
             duration: 90, ratingKey: key, partKey: nil, container: nil,
             videoCodec: nil, audioCodec: nil, videoProfile: nil, bitrate: nil,
             genres: [], rating: 0, userRating: 0, type: .movie, thumb: nil, art: nil,
-            viewCount: 0, addedAt: addedAt, studio: nil, tmdbID: nil, imdbID: nil,
+            viewCount: viewCount, addedAt: addedAt, studio: nil, tmdbID: nil, imdbID: nil,
             librarySource: .movie, serverID: nil
         )
     }
@@ -179,5 +179,52 @@ final class SchedulePoolOrderingFeatureTests: XCTestCase {
     func testUnixSeconds_failuresReadAsNotRecent() {
         XCTAssertEqual(JellyfinAPIService.unixSeconds(fromISO: nil), 0)
         XCTAssertEqual(JellyfinAPIService.unixSeconds(fromISO: "not a date"), 0)
+    }
+
+    // MARK: - Watch-aware fresh-first ordering
+
+    /// Unwatched titles lead the day; watched ones still air, just later.
+    func testFreshFirst_putsUnwatchedAheadOfWatched() {
+        let items = [
+            movie("seen1", "Seen One", viewCount: 2),
+            movie("fresh1", "Fresh One"),
+            movie("seen2", "Seen Two", viewCount: 1),
+            movie("fresh2", "Fresh Two"),
+        ]
+        let out = SchedulePoolOrdering.freshFirst(items)
+        XCTAssertEqual(out.map(\.ratingKey), ["fresh1", "fresh2", "seen1", "seen2"])
+    }
+
+    /// freshFirst is stable: the order inside the fresh group and inside the
+    /// watched group is the order it was given, so interleaved and sequel
+    /// ordering survive inside each group.
+    func testFreshFirst_keepsOrderWithinEachGroup() {
+        let items = [
+            movie("a", "A"),
+            movie("b", "B", viewCount: 5),
+            movie("c", "C"),
+            movie("d", "D", viewCount: 1),
+            movie("e", "E", viewCount: 3),
+        ]
+        let out = SchedulePoolOrdering.freshFirst(items)
+        XCTAssertEqual(out.map(\.ratingKey), ["a", "c", "b", "d", "e"])
+    }
+
+    /// A fully-watched pool (REWATCHABLES, watchedOnly) has nothing to prefer and
+    /// comes back untouched.
+    func testFreshFirst_allWatched_unchanged() {
+        let items = [movie("a", "A", viewCount: 1), movie("b", "B", viewCount: 2)]
+        XCTAssertEqual(SchedulePoolOrdering.freshFirst(items).map(\.ratingKey), ["a", "b"])
+    }
+
+    /// A pool with nothing watched in it is untouched.
+    func testFreshFirst_allFresh_unchanged() {
+        let items = [movie("a", "A"), movie("b", "B")]
+        XCTAssertEqual(SchedulePoolOrdering.freshFirst(items).map(\.ratingKey), ["a", "b"])
+    }
+
+    func testFreshFirst_singleItem_unchanged() {
+        let items = [movie("a", "A", viewCount: 1)]
+        XCTAssertEqual(SchedulePoolOrdering.freshFirst(items).map(\.ratingKey), ["a"])
     }
 }

@@ -397,6 +397,18 @@
     return result;
   }
 
+  // Watch-aware rotation: unwatched titles (viewCount 0) ahead of watched ones
+  // (viewCount > 0), each group keeping the order it was given. A pool that is
+  // all fresh or all watched comes back unchanged. Mirrors
+  // SchedulePoolOrdering.freshFirst on tvOS.
+  function freshFirst(items) {
+    if (items.length <= 1) return items;
+    const fresh = items.filter((i) => (i.viewCount || 0) === 0);
+    if (fresh.length === 0 || fresh.length === items.length) return items;
+    const seen = items.filter((i) => (i.viewCount || 0) > 0);
+    return fresh.concat(seen);
+  }
+
   function localDayKey(dateMs) {
     const d = new Date(dateMs);
     const y = d.getFullYear();
@@ -629,7 +641,9 @@
     const promoted = isPremiereChannel
       ? promoteRecentlyAdded(interleaved, dayStartSec, channelId)
       : interleaved;
-    const unplayedOrdered = groupSequelParts(promoted);
+    // Watch-aware: unwatched titles ahead of watched ones, order kept inside
+    // each group. Mirrors DailyManifestScheduler.packDay.
+    const unplayedOrdered = freshFirst(groupSequelParts(promoted));
 
     // Cross-day seam: this function only sees one day at a time, so without this
     // guard whatever leads off today has no idea it might be the exact title that
@@ -659,7 +673,10 @@
 
     if (t < dayEndSec) {
       // Filler loop: no premiere promotion on tvOS either — sequels only.
-      const orderedFull = groupSequelParts(interleaveByShow(pool, channelId, dayNumber + 1, order, follows));
+      // Watch-aware, same as the primary pass.
+      const orderedFull = freshFirst(
+        groupSequelParts(interleaveByShow(pool, channelId, dayNumber + 1, order, follows))
+      );
       const goldenShift = Math.floor(totalPoolSec * 0.6180339887);
       const offsetSec = (dayNumber * goldenShift) % totalPoolSec;
 

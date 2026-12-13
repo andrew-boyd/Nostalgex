@@ -534,7 +534,9 @@ enum DailyManifestScheduler {
                 channelId: channelId
               )
             : interleaved
-        var unplayedOrdered = SchedulePoolOrdering.groupSequelParts(promoted)
+        // Watch-aware: unwatched titles ahead of watched ones, the interleaved and
+        // sequel order kept inside each group. Mirrored in the web engine.
+        var unplayedOrdered = SchedulePoolOrdering.freshFirst(SchedulePoolOrdering.groupSequelParts(promoted))
 
         // Cross-day seam: this function only ever sees one day at a time, so with no
         // guard here, whatever the pool ordering picks to lead off today has no idea it
@@ -572,8 +574,10 @@ enum DailyManifestScheduler {
         }
 
         if t < dayEnd {
-            let orderedFull = SchedulePoolOrdering.groupSequelParts(
-                SchedulePoolOrdering.interleaveByShow(pool, seed: channelId, dayNumber: dayNumber &+ 1, order: order, seriesNext: seriesNext)
+            let orderedFull = SchedulePoolOrdering.freshFirst(
+                SchedulePoolOrdering.groupSequelParts(
+                    SchedulePoolOrdering.interleaveByShow(pool, seed: channelId, dayNumber: dayNumber &+ 1, order: order, seriesNext: seriesNext)
+                )
             )
             let goldenShift = Int(Double(totalPoolSec) * 0.6180339887)
             let offsetSec = (dayNumber * goldenShift) % totalPoolSec

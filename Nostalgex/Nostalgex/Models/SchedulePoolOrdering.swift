@@ -347,6 +347,22 @@ enum SchedulePoolOrdering {
         }
         return result
     }
+
+    // MARK: - Watch-aware fresh-first ordering
+
+    /// Stable partition for watch-aware rotation: unwatched titles (viewCount 0)
+    /// ahead of watched ones (viewCount > 0), each group keeping the order it was
+    /// given. A pool that is all fresh or all watched comes back unchanged, so a
+    /// channel with nothing to prefer (REWATCHABLES, watchedOnly) is untouched and
+    /// a library nobody has watched in is untouched. Watched titles still air,
+    /// just later. Mirrored by `freshFirst` in scripts/nostalgex-daily-manifest.js.
+    static func freshFirst(_ items: [PlexMediaItem]) -> [PlexMediaItem] {
+        guard items.count > 1 else { return items }
+        let fresh = items.filter { $0.viewCount == 0 }
+        guard !fresh.isEmpty, fresh.count < items.count else { return items }
+        let seen = items.filter { $0.viewCount > 0 }
+        return fresh + seen
+    }
 }
 
 // MARK: - Seed hashing
