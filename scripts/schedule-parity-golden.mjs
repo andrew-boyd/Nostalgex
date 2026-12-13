@@ -59,10 +59,14 @@ function plexCase() {
   const items = [];
   FILMS.forEach((title, i) => {
     const recent = i % 6 === 2;
+    // Watch-aware rotation (fresh-first): mark a third of the films watched so
+    // the schedule exercises deprioritizing them behind the unwatched ones.
+    const watched = i % 3 === 1;
     items.push({ backend: "plex", kind: "movie", raw: {
       ratingKey: String(1001 + i), title, type: "movie",
       duration: (filmMinutes(i) * 60 + filmRemainderSec(i)) * 1000 + (i % 3) * 7,
       addedAt: recent ? day - 86400 * (1 + (i % 5)) : 1600000000 + i * 86400,
+      ...(watched ? { viewCount: 2 } : {}),
     } });
   });
   // Edge shapes: under a minute, no duration, a one-minute short, longer than a day.

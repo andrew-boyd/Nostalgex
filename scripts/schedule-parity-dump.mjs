@@ -50,6 +50,7 @@ export function makeItem(M, spec) {
     if (minutes <= 0) return [key, null];
     const title = kind === "episode" ? (show.title ?? "") : raw.title;
     return [key, { ratingKey: key, title, type: kind, duration: minutes, exactDurationSeconds: M.exactSecondsFromPlexMs(raw.duration), addedAt: raw.addedAt || 0,
+      viewCount: raw.viewCount || 0,
       ...(kind === "episode" ? seTagOf(raw.parentIndex, raw.index) : {}),
       ...(kind === "episode" && show.ratingKey != null ? { showKey: String(show.ratingKey) } : {}),
       ...(kind === "episode" && show.year ? { year: show.year } : {}) }];
